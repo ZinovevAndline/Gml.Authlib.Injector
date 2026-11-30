@@ -28,6 +28,22 @@ Configure Minecraft server with the following JVM parameter:
 -javaagent:{/path/to/authlib-injector.jar}={Authentication Server URL}
 ```
 
+## ANDLINE startup recovery
+
+When the GML authentication API is not ready (for example, after rebooting a Pterodactyl host), the Java agent waits **before** Minecraft starts and retries metadata discovery. Existing startup commands require no changes. Authentication is never bypassed and no stale metadata is substituted.
+
+Optional JVM flags (place before `-jar`):
+
+| JVM property | Default | Meaning |
+| --- | --- | --- |
+| `authlibinjector.startupRetry` | `true` | Retry temporary metadata failures. Set to `false` for fail-fast startup. |
+| `authlibinjector.startupRetryInterval` | `10` | Seconds between attempts, plus random jitter of 0–3 seconds. |
+| `authlibinjector.startupRetryTimeout` | `0` | Retry budget in seconds; zero means unlimited. |
+| `authlibinjector.connectTimeout` | `5000` | Connection timeout in milliseconds. |
+| `authlibinjector.readTimeout` | `10000` | Socket read timeout in milliseconds. |
+
+For example: `-Dauthlibinjector.startupRetryTimeout=600`. Network I/O failures, HTTP 408/429 and temporary 5xx responses retry; invalid URLs, certificate/handshake failures, other 4xx responses and invalid metadata fail closed. API-location discovery is preserved. Prefetched metadata retains its existing behavior and does not make a network request. Timeout is a retry budget, not a hard process deadline (DNS and individual socket reads are controlled separately). These options apply to clients and servers; clients may choose a finite retry budget. Make sure your supervisor permits the JVM to remain in its starting state while the authentication API is offline.
+
 ## Options
 ```
 -Dauthlibinjector.mojangNamespace={default|enabled|disabled}
