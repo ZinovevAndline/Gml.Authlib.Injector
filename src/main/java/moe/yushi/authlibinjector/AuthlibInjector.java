@@ -19,8 +19,6 @@ package moe.yushi.authlibinjector;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
-import static moe.yushi.authlibinjector.util.IOUtils.asBytes;
-import static moe.yushi.authlibinjector.util.IOUtils.asString;
 import static moe.yushi.authlibinjector.util.IOUtils.removeNewLines;
 import static moe.yushi.authlibinjector.util.Logging.log;
 import static moe.yushi.authlibinjector.util.Logging.Level.DEBUG;
@@ -28,11 +26,8 @@ import static moe.yushi.authlibinjector.util.Logging.Level.ERROR;
 import static moe.yushi.authlibinjector.util.Logging.Level.INFO;
 import static moe.yushi.authlibinjector.util.Logging.Level.WARNING;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.lang.instrument.Instrumentation;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -152,32 +147,9 @@ public final class AuthlibInjector {
 		} else {
 
 			try {
-				HttpURLConnection connection = (HttpURLConnection) new URL(apiUrl).openConnection();
-
-				String ali = connection.getHeaderField("x-authlib-injector-api-location");
-				if (ali != null) {
-					URL absoluteAli = new URL(connection.getURL(), ali);
-					if (!urlEqualsIgnoreSlash(apiUrl, absoluteAli.toString())) {
-
-						// usually the URL that ALI points to is on the same host
-						// so the TCP connection can be reused
-						// we need to consume the response to make the connection reusable
-						try (InputStream in = connection.getInputStream()) {
-							while (in.read() != -1)
-								;
-						} catch (IOException e) {
-						}
-
-						log(INFO, "Redirect to: " + absoluteAli);
-						apiUrl = absoluteAli.toString();
-						warnIfHttp(apiUrl);
-						connection = (HttpURLConnection) absoluteAli.openConnection();
-					}
-				}
-
-				try (InputStream in = connection.getInputStream()) {
-					metadataResponse = asString(asBytes(in));
-				}
+				StartupMetadataFetcher.Result result = StartupMetadataFetcher.fetch(apiUrl);
+				apiUrl = result.apiUrl;
+				metadataResponse = result.response;
 			} catch (IOException e) {
 				log(ERROR, "Failed to fetch metadata: " + e);
 				throw new InitializationException(e);
@@ -216,14 +188,6 @@ public final class AuthlibInjector {
 			url = "https://" + url;
 		}
 		return url;
-	}
-
-	private static boolean urlEqualsIgnoreSlash(String a, String b) {
-		if (!a.endsWith("/"))
-			a += "/";
-		if (!b.endsWith("/"))
-			b += "/";
-		return a.equals(b);
 	}
 
 	private static List<URLFilter> createFilters(APIMetadata config) {
