@@ -129,7 +129,7 @@ final class StartupMetadataFetcher {
     private static boolean isRetryable(IOException e) {
         if (e instanceof HttpStatusException) {
             int status = ((HttpStatusException) e).status;
-            return status == 408 || status == 429
+            return status == -1 || status == 408 || status == 429
                     || (status >= 500 && status <= 599 && status != 501 && status != 505);
         }
         return !(e instanceof MalformedURLException || e instanceof ProtocolException
@@ -168,7 +168,7 @@ final class StartupMetadataFetcher {
         try {
             int status = connection.getResponseCode();
             // A reverse proxy can temporarily return 5xx even with an ALI header.
-            if (status < 200 || status >= 400) {
+            if (status == -1 || status == 408 || status == 429 || status >= 500) {
                 throw new HttpStatusException(status);
             }
             String ali = connection.getHeaderField("x-authlib-injector-api-location");
