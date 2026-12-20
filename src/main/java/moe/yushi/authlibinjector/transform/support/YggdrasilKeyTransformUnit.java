@@ -21,15 +21,13 @@ import static java.lang.invoke.MethodType.methodType;
 import static moe.yushi.authlibinjector.util.IOUtils.asBytes;
 import static moe.yushi.authlibinjector.util.Logging.Level.DEBUG;
 import static org.objectweb.asm.Opcodes.ALOAD;
-import static org.objectweb.asm.Opcodes.ARETURN;
 import static org.objectweb.asm.Opcodes.ASM9;
 import static org.objectweb.asm.Opcodes.IRETURN;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.invoke.MethodHandle;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.security.InvalidKeyException;
-import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.util.Base64;
@@ -88,8 +86,16 @@ public class YggdrasilKeyTransformUnit implements TransformUnit {
 			return false;
 		}
 
-		byte[] sig = Base64.getDecoder().decode(base64Signature);
-		byte[] data = propertyValue.getBytes();
+		if (base64Signature == null || base64Signature.isEmpty() || propertyValue == null) {
+			return false;
+		}
+		byte[] sig;
+		try {
+			sig = Base64.getDecoder().decode(base64Signature);
+		} catch (IllegalArgumentException malformed) {
+			return false;
+		}
+		byte[] data = propertyValue.getBytes(StandardCharsets.UTF_8);
 
 		for (PublicKey customKey : PUBLIC_KEYS) {
 			try {
@@ -103,60 +109,8 @@ public class YggdrasilKeyTransformUnit implements TransformUnit {
 			}
 		}
 
-		Logging.log(Level.WARNING, "Failed to verify property signature. Checking skipped.");
-		return true;
-	}
-
-	@CallbackMethod
-	public static Signature createDummySignature() {
-		Signature sig = new Signature("authlib-injector-dummy-verify") {
-
-			@Override
-			protected boolean engineVerify(byte[] sigBytes) {
-				return true;
-			}
-
-			@Override
-			protected void engineUpdate(byte[] b, int off, int len) {
-
-			}
-
-			@Override
-			protected void engineUpdate(byte b) {
-			}
-
-			@Override
-			protected byte[] engineSign() {
-				throw new UnsupportedOperationException();
-			}
-
-			@Override
-			@Deprecated
-			protected void engineSetParameter(String param, Object value) {
-
-			}
-
-			@Override
-			protected void engineInitVerify(PublicKey publicKey) {
-			}
-
-			@Override
-			protected void engineInitSign(PrivateKey privateKey) {
-				throw new UnsupportedOperationException();
-			}
-
-			@Override
-			@Deprecated
-			protected Object engineGetParameter(String param) {
-				return null;
-			}
-		};
-		try {
-			sig.initVerify((PublicKey) null);
-		} catch (InvalidKeyException e) {
-			throw new RuntimeException(e);
-		}
-		return sig;
+		Logging.log(Level.WARNING, "Rejected profile property with an invalid signature.");
+		return false;
 	}
 
 	@Override
@@ -195,18 +149,6 @@ public class YggdrasilKeyTransformUnit implements TransformUnit {
 						mv.visitVarInsn(ALOAD, 1);
 						ctx.invokeCallback(mv, YggdrasilKeyTransformUnit.class, "verifyPropertySignature");
 						mv.visitInsn(IRETURN);
-						mv.visitMaxs(-1, -1);
-						mv.visitEnd();
-
-						return null;
-
-					} else if ("signature".equals(name) && "()Ljava/security/Signature;".equals(desc)) {
-						ctx.markModified();
-
-						MethodVisitor mv = super.visitMethod(access, name, desc, signature, exceptions);
-						mv.visitCode();
-						ctx.invokeCallback(mv, YggdrasilKeyTransformUnit.class, "createDummySignature");
-						mv.visitInsn(ARETURN);
 						mv.visitMaxs(-1, -1);
 						mv.visitEnd();
 

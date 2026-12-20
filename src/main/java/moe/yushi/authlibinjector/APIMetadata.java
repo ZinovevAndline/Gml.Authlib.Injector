@@ -50,7 +50,8 @@ public class APIMetadata {
 						.orElse(emptyList());
 
 		Optional<PublicKey> decodedPublickey =
-				ofNullable(response.get("signaturePublickey"))
+				// GML endpoints using the older System.Text.Json casing are still in service.
+				ofNullable(response.getOrDefault("signaturePublickey", response.get("signaturePublicKey")))
 						.map(JsonUtils::asJsonString)
 						.map(KeyUtils::parseSignaturePublicKey);
 
