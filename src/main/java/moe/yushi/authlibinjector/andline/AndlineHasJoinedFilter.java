@@ -6,6 +6,7 @@
 package moe.yushi.authlibinjector.andline;
 
 import static moe.yushi.authlibinjector.util.IOUtils.CONTENT_TYPE_JSON;
+import static moe.yushi.authlibinjector.andline.AndlineProviderSessions.debug;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -78,7 +79,15 @@ public final class AndlineHasJoinedFilter implements URLFilter {
         String name = single(session, "username");
         String hash = single(session, "serverId");
         String ip = single(session, "ip");
-        Optional<String> approved = verify(name, hash, ip);
+        Optional<String> approved;
+        try {
+            approved = verify(name, hash, ip);
+        } catch (IOException unavailable) {
+            // HTTP client exceptions can contain the complete query string.
+            debug("UPSTREAM_UNAVAILABLE");
+            return Optional.of(Response.newFixedLength(Status.BAD_GATEWAY, null, ""));
+        }
+        debug(approved.isPresent() ? "PROFILE_OK" : "PROFILE_REJECTED");
         return Optional.of(approved.isPresent()
                 ? Response.newFixedLength(Status.OK, CONTENT_TYPE_JSON, approved.get())
                 : Response.newFixedLength(Status.NO_CONTENT, null, ""));
@@ -97,7 +106,7 @@ public final class AndlineHasJoinedFilter implements URLFilter {
 
         // Consume BEFORE the remote call. Retries cannot switch provider.
         Optional<AndlineSessionRouteRegistry.Route> choice = registry.consume(hash, name);
-        if (!choice.isPresent()) return Optional.empty();
+        if (!choice.isPresent()) { debug("ROUTE_MISSING"); return Optional.empty(); }
 
         Optional<String> response = upstream.fetch(choice.get().provider(), name, hash, ip);
         if (!response.isPresent()) return Optional.empty();
@@ -150,7 +159,9 @@ public final class AndlineHasJoinedFilter implements URLFilter {
                 connection.setReadTimeout(3_000);
                 connection.setRequestMethod("GET");
                 connection.setRequestProperty("Accept", "application/json");
-                if (connection.getResponseCode() != 200) return Optional.empty();
+                int status = connection.getResponseCode();
+                debug("UPSTREAM " + provider + " HTTP " + status);
+                if (status != 200) return Optional.empty();
                 try (InputStream input = connection.getInputStream();
                      ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                     byte[] buffer = new byte[4096];

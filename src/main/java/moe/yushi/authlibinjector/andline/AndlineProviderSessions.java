@@ -10,6 +10,8 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.regex.Pattern;
+import moe.yushi.authlibinjector.util.Logging;
 import moe.yushi.authlibinjector.transform.CallbackMethod;
 
 /**
@@ -53,6 +55,34 @@ public final class AndlineProviderSessions {
 
     private AndlineProviderSessions() {}
 
+    private static final Pattern JOIN_TEMPLATE = Pattern.compile(
+            "http://127[.]0[.]0[.]1:[0-9]{1,5}/https/sessionserver[.]mojang[.]com/"
+            + "session/minecraft/hasJoined[?]username=%s&serverId=%s%s");
+
+    static boolean isJoinedTemplate(String format) {
+        return format != null && JOIN_TEMPLATE.matcher(format).matches();
+    }
+
+    static void debug(String stage) {
+        if (Boolean.getBoolean("andline.routeDebug")) {
+            Logging.log(Logging.Level.INFO, "ANDLINE route " + stage);
+        }
+    }
+
+    // Only the proxy's own formatted request on the marked InitialHandler.
+    // No HTTP request, player hint or hostname can register a reservation.
+    @CallbackMethod
+    public static void registerFormattedJoin(String format, Object[] args, Object connection) {
+        if (!isJoinedTemplate(format)) return;
+        if (args == null || args.length != 3 || !(args[0] instanceof String)
+                || !(args[1] instanceof String) || !(args[2] instanceof String)
+                || !((String) args[2]).matches("(?:&ip=[0-9a-fA-F:.%]{1,135})?")) {
+            debug("FORMAT_UNSUPPORTED");
+            return;
+        }
+        register(connection, (String) args[1], (String) args[0]);
+    }
+
     /**
      * Pin selected provider to the actual PendingConnection before encryption.
      * A callback from a different connection never inherits this choice.
@@ -74,6 +104,7 @@ public final class AndlineProviderSessions {
                 return;
             }
             selections.put(pendingConnection, new Selection(provider, connectionId));
+            debug("SELECTED " + provider);
         }
     }
 
@@ -98,24 +129,34 @@ public final class AndlineProviderSessions {
      */
     @CallbackMethod
     public static void registerEncryptedHash(Object pendingConnection, String serverHash) {
+        register(pendingConnection, serverHash, null);
+    }
+
+    private static void register(Object pendingConnection, String serverHash, String expectedName) {
         if (pendingConnection == null || serverHash == null) return;
         synchronized (selections) {
             // Only the first valid encrypted hash may represent a connection.
             if (registered.containsKey(pendingConnection)) return;
             Selection selected = selections.remove(pendingConnection);
-            if (selected == null) return; // No verified routing decision.
+            if (selected == null) { debug("NO_SELECTION"); return; }
             try {
                 Method getName = pendingConnection.getClass().getMethod("getName");
                 Object value = getName.invoke(pendingConnection);
-                if (!(value instanceof String)) return;
+                if (!(value instanceof String) || (expectedName != null && !expectedName.equals(value))) {
+                    debug("NAME_MISMATCH");
+                    return;
+                }
                 String name = (String) value;
                 if (ROUTES.reserve(serverHash, name,
                         selected.provider, selected.connectionId, 30_000L)) {
                     registered.put(pendingConnection,
                             new RegisteredRoute(serverHash, name, selected.connectionId));
+                    debug("RESERVED " + selected.provider);
+                } else {
+                    debug("RESERVATION_REJECTED");
                 }
             } catch (ReflectiveOperationException | IllegalArgumentException | SecurityException ignored) {
-                // Unsupported proxy build: never silently guess a provider.
+                debug("REGISTRATION_FAILED");
             }
         }
     }
