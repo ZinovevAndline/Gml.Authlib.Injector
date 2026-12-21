@@ -35,34 +35,35 @@ public final class AndlineEncryptedHandshakeTransformUnit implements TransformUn
             return Optional.empty();
         }
 
+        // Waterfall reads waterfall.auth.url in <clinit>. The instance method
+        // loads a field, so it never sees the URL literal itself. Identify the
+        // original template at class scope; the callback checks the actual
+        // loopback format again before touching any pending connection.
+        boolean hasJoinedTemplate = context.getStringConstants().contains(
+                "https://sessionserver.mojang.com/session/minecraft/hasJoined?username=%s&serverId=%s%s");
+
         return Optional.of(new ClassVisitor(ASM9, writer) {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor,
                     String signature, String[] exceptions) {
                 MethodVisitor delegate = super.visitMethod(access, name, descriptor,
                         signature, exceptions);
-                if ((access & ACC_STATIC) != 0 || name.startsWith("<")) return delegate;
-                boolean bungee = "handle".equals(name)
+                if (name.startsWith("<")) return delegate;
+                // Local slot 0 must be this handler, including in a static
+                // helper with an explicit InitialHandler first argument.
+                boolean instance = (access & ACC_STATIC) == 0;
+                if (!instance && !descriptor.startsWith("(Lnet/md_5/bungee/connection/InitialHandler;")) {
+                    return delegate;
+                }
+                boolean bungee = instance && "handle".equals(name)
                         && "(Lnet/md_5/bungee/protocol/packet/EncryptionResponse;)V".equals(descriptor);
 
                 return new MethodVisitor(ASM9, delegate) {
-                    private boolean hasJoinedTemplate;
-
-                    @Override
-                    public void visitLdcInsn(Object value) {
-                        // ConstantURLTransformUnit has already routed this literal to loopback.
-                        if (value instanceof String && AndlineProviderSessions.isJoinedTemplate((String) value)) {
-                            hasJoinedTemplate = true;
-                        }
-                        super.visitLdcInsn(value);
-                    }
-
                     @Override
                     public void visitMethodInsn(int opcode, String owner, String method,
                             String desc, boolean isInterface) {
-                        // NullCordX builds hasJoined using a literal format string. Its
-                        // hash calculation may not be in handle(EncryptionResponse).
-                        // Copy the format and arguments, keeping the original call intact.
+                        // Preserve the original call. All other format strings
+                        // are ignored by registerFormattedJoin, including overrides.
                         if (hasJoinedTemplate && !isInterface && "java/lang/String".equals(owner)
                                 && ((opcode == INVOKESTATIC && "format".equals(method)
                                     && ("(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;".equals(desc)

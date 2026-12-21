@@ -59,12 +59,12 @@ public final class AndlineProviderSessions {
             "http://127[.]0[.]0[.]1:[0-9]{1,5}/https/sessionserver[.]mojang[.]com/"
             + "session/minecraft/hasJoined[?]username=%s&serverId=%s%s");
 
-    static boolean isJoinedTemplate(String format) {
+    private static boolean isJoinedTemplate(String format) {
         return format != null && JOIN_TEMPLATE.matcher(format).matches();
     }
 
     static void debug(String stage) {
-        if (Boolean.getBoolean("andline.routeDebug")) {
+        if (Boolean.getBoolean("andline.routeDebug") || System.getProperty("authlibinjector.debug") != null) {
             Logging.log(Logging.Level.INFO, "ANDLINE route " + stage);
         }
     }
